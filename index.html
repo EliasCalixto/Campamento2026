@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14532d">
+<title>Campamento 2026 · ¿Quién lleva qué?</title>
+<style>
+  :root {
+    --bg: #f4f1ea;
+    --card: #ffffff;
+    --ink: #1f2a24;
+    --muted: #6b756f;
+    --line: #e3ddd0;
+    --forest: #14532d;
+    --forest-2: #1f7a45;
+    --ember: #e0662b;
+    --danger: #b3261e;
+    --radius: 14px;
+    --shadow: 0 1px 2px rgba(0,0,0,.05), 0 4px 14px rgba(0,0,0,.05);
+    /* colores por persona */
+    --p0: #e0662b; --p1: #2563eb; --p2: #7c3aed; --p3: #0f8a5f; --p4: #c2410c;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+    line-height: 1.4;
+    -webkit-font-smoothing: antialiased;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  header {
+    background: linear-gradient(160deg, var(--forest) 0%, #0c3a1f 100%);
+    color: #fff;
+    padding: 28px 16px 56px;
+    position: relative;
+    overflow: hidden;
+  }
+  header::after { /* montañas */
+    content: "";
+    position: absolute; left: 0; right: 0; bottom: -1px; height: 40px;
+    background: var(--bg);
+    clip-path: polygon(0 100%, 0 60%, 12% 20%, 22% 55%, 35% 5%, 50% 60%, 62% 25%, 75% 65%, 88% 15%, 100% 50%, 100% 100%);
+  }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 16px; }
+  header .wrap { padding: 0; }
+  h1 { margin: 0; font-size: clamp(1.5rem, 4vw, 2.2rem); letter-spacing: -.02em; }
+  header p { margin: 6px 0 0; opacity: .85; }
+  .sync {
+    display: inline-flex; align-items: center; gap: 6px;
+    margin-top: 12px; font-size: .8rem;
+    background: rgba(255,255,255,.12); padding: 4px 10px; border-radius: 999px;
+  }
+  .sync i { width: 8px; height: 8px; border-radius: 50%; background: #9ca3af; display: inline-block; }
+  .sync.ok i { background: #4ade80; }
+  .sync.local i { background: #facc15; }
+
+  main { margin-top: -20px; position: relative; z-index: 1; }
+
+  /* Progreso */
+  .progress-card {
+    background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow);
+    padding: 16px; display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center;
+  }
+  .progress-card .big { font-size: 1.8rem; font-weight: 700; }
+  .progress-card .lbl { color: var(--muted); font-size: .85rem; }
+  .bar { flex: 1 1 220px; height: 12px; background: #eee9dd; border-radius: 999px; overflow: hidden; display: flex; }
+  .bar span { height: 100%; transition: width .3s; }
+
+  section { margin-top: 24px; }
+  h2 { font-size: 1.1rem; margin: 0 0 10px; display: flex; align-items: center; gap: 8px; }
+  h2 .step {
+    background: var(--forest); color: #fff; width: 24px; height: 24px; border-radius: 50%;
+    display: inline-grid; place-items: center; font-size: .8rem;
+  }
+  .hint { color: var(--muted); font-size: .85rem; margin: -4px 0 12px; }
+
+  /* Paso 1: lista de items */
+  .card { background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow); }
+  .add-form { display: flex; gap: 8px; padding: 12px; border-bottom: 1px solid var(--line); }
+  .add-form input { flex: 1; }
+  input[type=text] {
+    font: inherit; font-size: 16px; /* evita zoom en iOS */
+    padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px;
+    background: #fff; color: var(--ink); min-width: 0;
+  }
+  input[type=text]:focus { outline: 2px solid var(--forest-2); outline-offset: -1px; border-color: transparent; }
+  button {
+    font: inherit; cursor: pointer; border: 0; border-radius: 10px;
+    padding: 10px 14px; background: var(--forest); color: #fff; font-weight: 600;
+  }
+  button:hover { background: var(--forest-2); }
+  .items-grid {
+    list-style: none; margin: 0; padding: 8px;
+    display: flex; flex-direction: column; gap: 4px;
+  }
+  .item-row { display: flex; align-items: center; gap: 4px; padding: 2px; border-radius: 10px; }
+  .item-row input { flex: 1; border-color: transparent; background: #faf8f3; }
+  .item-row input:hover { border-color: var(--line); }
+  .icon-btn {
+    background: transparent; color: var(--muted); padding: 8px; width: 38px; height: 38px;
+    display: grid; place-items: center; border-radius: 8px; flex: none;
+  }
+  .icon-btn:hover { background: #fdecea; color: var(--danger); }
+  .empty { color: var(--muted); padding: 16px; text-align: center; }
+
+  /* Paso 2: asignación */
+  .filters { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+  .filters button {
+    background: var(--card); color: var(--ink); border: 1px solid var(--line);
+    padding: 6px 12px; font-weight: 500; font-size: .85rem; border-radius: 999px;
+  }
+  .filters button.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .assign-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  .assign-row {
+    background: var(--card); border-radius: 12px; box-shadow: var(--shadow);
+    padding: 10px 12px; display: grid; grid-template-columns: 1fr; gap: 8px;
+    border-left: 5px solid #d6d0c2;
+  }
+  .assign-row .name { font-weight: 600; display: flex; justify-content: space-between; gap: 8px; }
+  .assign-row .name small { color: var(--muted); font-weight: 500; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip {
+    background: #f1ede3; color: var(--ink); font-weight: 500; font-size: .85rem;
+    padding: 7px 12px; border-radius: 999px; border: 2px solid transparent;
+  }
+  .chip:hover { background: #e8e2d4; }
+  .chip.on { color: #fff; }
+  @media (min-width: 760px) {
+    .assign-row { grid-template-columns: minmax(140px, 220px) 1fr; align-items: center; }
+  }
+
+  /* Paso 3: resumen por persona */
+  .people { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
+  .person {
+    background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow);
+    padding: 14px; border-top: 5px solid; min-height: 120px;
+  }
+  .person h3 { margin: 0 0 2px; font-size: 1rem; display: flex; justify-content: space-between; }
+  .person h3 span { color: var(--muted); font-weight: 500; font-size: .85rem; }
+  .person ul { margin: 8px 0 0; padding-left: 18px; }
+  .person li { margin: 2px 0; }
+  .person .none { color: var(--muted); font-size: .85rem; margin-top: 8px; }
+  .person.unassigned { border-top-color: #9ca3af; background: #fbfaf6; }
+
+  footer { color: var(--muted); font-size: .8rem; text-align: center; padding: 32px 16px; }
+  .toast {
+    position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%) translateY(80px);
+    background: var(--ink); color: #fff; padding: 10px 16px; border-radius: 10px;
+    font-size: .9rem; transition: transform .25s; z-index: 10; max-width: 90vw;
+  }
+  .toast.show { transform: translateX(-50%) translateY(0); }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap">
+    <h1>⛺ Campamento 2026</h1>
+    <p>¿Quién lleva qué? Edita la lista, agrega cosas y elige al responsable.</p>
+    <div id="sync" class="sync"><i></i><span>Conectando…</span></div>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <div class="progress-card">
+    <div>
+      <div class="big" id="pctText">0%</div>
+      <div class="lbl" id="countText">0 de 0 items con responsable</div>
+    </div>
+    <div class="bar" id="bar"></div>
+  </div>
+
+  <!-- Paso 1 -->
+  <section>
+    <h2><span class="step">1</span> Lista de items</h2>
+    <p class="hint">Toca un nombre para editarlo. Los cambios se guardan solos.</p>
+    <div class="card">
+      <form class="add-form" id="addForm" autocomplete="off">
+        <input type="text" id="newItem" placeholder="Agregar item (ej. Linterna)" maxlength="60">
+        <button type="submit">Agregar</button>
+      </form>
+      <ul class="items-grid" id="itemsList"></ul>
+    </div>
+  </section>
+
+  <!-- Paso 2 -->
+  <section>
+    <h2><span class="step">2</span> ¿Quién lo lleva?</h2>
+    <p class="hint">Toca un nombre para asignarlo. Tócalo de nuevo para quitarlo.</p>
+    <div class="filters" id="filters">
+      <button data-f="all" class="on">Todos</button>
+      <button data-f="pending">Sin responsable</button>
+      <button data-f="done">Asignados</button>
+    </div>
+    <ul class="assign-list" id="assignList"></ul>
+  </section>
+
+  <!-- Paso 3 -->
+  <section>
+    <h2><span class="step">3</span> Resumen por persona</h2>
+    <div class="people" id="people"></div>
+  </section>
+
+</main>
+
+<footer>Campamento 2026 · hecho por darkesthj</footer>
+<div class="toast" id="toast"></div>
+
+<script>
+/* ===========================================================
+   CONFIGURACIÓN
+   -----------------------------------------------------------
+   Para que TODOS vean y editen la misma lista, pega aquí la
+   configuración de tu proyecto de Firebase (Realtime Database).
+   Si lo dejas en null, la página funciona pero los cambios
+   solo se guardan en el navegador de cada uno.
+   =========================================================== */
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyCJtIq-L5KZxFZlsqAw1ET0CQUeQX7AHAY",
+  authDomain: "campamento2026-f3b6b.firebaseapp.com",
+  databaseURL: "https://campamento2026-f3b6b-default-rtdb.firebaseio.com",
+  projectId: "campamento2026-f3b6b",
+  storageBucket: "campamento2026-f3b6b.firebasestorage.app",
+  messagingSenderId: "294874024802",
+  appId: "1:294874024802:web:8ed9507766b74e048afa3b"
+};
+/* Ejemplo:
+const FIREBASE_CONFIG = {
+  apiKey: "AIza...",
+  authDomain: "campamento2026.firebaseapp.com",
+  databaseURL: "https://campamento2026-default-rtdb.firebaseio.com",
+  projectId: "campamento2026",
+};
+*/
+
+const PEOPLE = ["darkesthj", "Esteban", "Rxdrx", "Rogy", "Zohan"];
+const PEOPLE_COLORS = ["var(--p0)", "var(--p1)", "var(--p2)", "var(--p3)", "var(--p4)"];
+
+const DEFAULT_ITEMS = [
+  "Panceta", "Carbon", "Mechero", "Encendedor", "Arroz", "Papa", "Mayonesa",
+  "Aji", "Cooler", "Hielo", "Caja china", "Cuchillos", "Tenedores", "Platos",
+  "Vasos", "Gaseosa", "Agua"
+];
+
+/* ===========================================================
+   ALMACENAMIENTO (Firebase compartido o localStorage local)
+   =========================================================== */
+let items = {};          // { id: { name, owner, order } }
+let store;               // { add, update, remove }
+let filter = "all";
+
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+
+function seedObject() {
+  const o = {};
+  DEFAULT_ITEMS.forEach((name, i) => { o[uid() + i] = { name, owner: "", order: i }; });
+  return o;
+}
+
+function setSync(state, text) {
+  const el = document.getElementById("sync");
+  el.className = "sync " + state;
+  el.querySelector("span").textContent = text;
+}
+
+function loadScript(src) {
+  return new Promise((res, rej) => {
+    const s = document.createElement("script");
+    s.src = src; s.onload = res; s.onerror = rej;
+    document.head.appendChild(s);
+  });
+}
+
+async function initFirebase() {
+  const v = "10.12.2";
+  await loadScript(`https://www.gstatic.com/firebasejs/${v}/firebase-app-compat.js`);
+  await loadScript(`https://www.gstatic.com/firebasejs/${v}/firebase-database-compat.js`);
+  firebase.initializeApp(FIREBASE_CONFIG);
+  const ref = firebase.database().ref("campamento2026/items");
+
+  // Sembrar la lista inicial solo si la base está vacía
+  const snap = await ref.get();
+  if (!snap.exists()) await ref.set(seedObject());
+
+  ref.on("value", s => { items = s.val() || {}; render(); });
+  firebase.database().ref(".info/connected").on("value", s => {
+    s.val() ? setSync("ok", "En vivo · todos ven los mismos cambios")
+            : setSync("", "Sin conexión · reintentando…");
+  });
+
+  store = {
+    add: (id, data) => ref.child(id).set(data),
+    update: (id, patch) => ref.child(id).update(patch),
+    remove: id => ref.child(id).remove(),
+  };
+}
+
+function initLocal() {
+  const KEY = "campamento2026-items";
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
+  items = saved && Object.keys(saved).length ? saved : seedObject();
+  const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(items)); } catch (e) {} render(); };
+  persist();
+  setSync("local", "Modo local · solo se guarda en este dispositivo");
+  store = {
+    add: (id, data) => { items[id] = data; persist(); },
+    update: (id, patch) => { items[id] = { ...items[id], ...patch }; persist(); },
+    remove: id => { delete items[id]; persist(); },
+  };
+}
+
+/* ===========================================================
+   RENDER
+   =========================================================== */
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+
+function sorted() {
+  return Object.entries(items)
+    .map(([id, v]) => ({ id, ...v }))
+    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+}
+
+function colorOf(owner) {
+  const i = PEOPLE.indexOf(owner);
+  return i >= 0 ? PEOPLE_COLORS[i] : "#d6d0c2";
+}
+
+function render() {
+  const list = sorted();
+  const active = document.activeElement;
+  const editingId = active && active.dataset && active.dataset.edit;
+
+  // Paso 1: items editables (no re-renderizar el input que se está escribiendo)
+  const ul = $("itemsList");
+  if (!editingId) {
+    ul.innerHTML = list.length ? list.map(it => `
+      <li class="item-row">
+        <input type="text" value="${esc(it.name)}" data-edit="${it.id}" maxlength="60" aria-label="Nombre del item">
+        <button class="icon-btn" data-del="${it.id}" title="Eliminar" aria-label="Eliminar ${esc(it.name)}">✕</button>
+      </li>`).join("") : `<li class="empty">No hay items. Agrega el primero arriba.</li>`;
+  }
+
+  // Paso 2: asignación
+  const shown = list.filter(it =>
+    filter === "all" ? true : filter === "pending" ? !it.owner : !!it.owner);
+  $("assignList").innerHTML = shown.length ? shown.map(it => `
+    <li class="assign-row" style="border-left-color:${colorOf(it.owner)}">
+      <div class="name">${esc(it.name)} <small>${it.owner ? esc(it.owner) : "Sin responsable"}</small></div>
+      <div class="chips">
+        ${PEOPLE.map((p, i) => `
+          <button class="chip ${it.owner === p ? "on" : ""}" data-assign="${it.id}" data-person="${esc(p)}"
+            style="${it.owner === p ? `background:${PEOPLE_COLORS[i]};` : `border-color:transparent;`}">${esc(p)}</button>`).join("")}
+      </div>
+    </li>`).join("") : `<li class="empty">Nada por aquí.</li>`;
+
+  // Paso 3: resumen por persona
+  const byPerson = PEOPLE.map((p, i) => ({ p, color: PEOPLE_COLORS[i], items: list.filter(it => it.owner === p) }));
+  const pending = list.filter(it => !it.owner);
+  $("people").innerHTML = byPerson.map(b => `
+    <div class="person" style="border-top-color:${b.color}">
+      <h3>${esc(b.p)} <span>${b.items.length}</span></h3>
+      ${b.items.length ? `<ul>${b.items.map(it => `<li>${esc(it.name)}</li>`).join("")}</ul>`
+                       : `<div class="none">Todavía nada asignado</div>`}
+    </div>`).join("") + `
+    <div class="person unassigned">
+      <h3>Sin responsable <span>${pending.length}</span></h3>
+      ${pending.length ? `<ul>${pending.map(it => `<li>${esc(it.name)}</li>`).join("")}</ul>`
+                       : `<div class="none">¡Todo cubierto! 🔥</div>`}
+    </div>`;
+
+  // Progreso
+  const total = list.length, done = total - pending.length;
+  const pct = total ? Math.round(done / total * 100) : 0;
+  $("pctText").textContent = pct + "%";
+  $("countText").textContent = `${done} de ${total} items con responsable`;
+  $("bar").innerHTML = total ? byPerson.map(b =>
+    `<span style="width:${b.items.length / total * 100}%;background:${b.color}" title="${esc(b.p)}: ${b.items.length}"></span>`).join("") : "";
+}
+
+function toast(msg) {
+  const t = $("toast");
+  t.textContent = msg; t.classList.add("show");
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove("show"), 1800);
+}
+
+/* ===========================================================
+   EVENTOS
+   =========================================================== */
+$("addForm").addEventListener("submit", e => {
+  e.preventDefault();
+  const input = $("newItem");
+  const name = input.value.trim();
+  if (!name) return;
+  const exists = Object.values(items).some(it => it.name.toLowerCase() === name.toLowerCase());
+  if (exists) { toast(`"${name}" ya está en la lista`); return; }
+  const maxOrder = Math.max(-1, ...Object.values(items).map(it => it.order ?? 0));
+  store.add(uid(), { name, owner: "", order: maxOrder + 1 });
+  input.value = "";
+  toast(`Agregado: ${name}`);
+});
+
+// Editar nombre: guardar al salir del campo o con Enter
+$("itemsList").addEventListener("change", e => {
+  const id = e.target.dataset.edit;
+  if (!id) return;
+  const name = e.target.value.trim();
+  if (!name) { e.target.value = items[id]?.name || ""; return; }
+  if (name !== items[id]?.name) { store.update(id, { name }); toast("Guardado"); }
+});
+$("itemsList").addEventListener("keydown", e => {
+  if (e.key === "Enter" && e.target.dataset.edit) e.target.blur();
+});
+$("itemsList").addEventListener("focusout", () => setTimeout(() => {
+  if (!document.activeElement?.dataset?.edit) render();
+}, 0));
+
+$("itemsList").addEventListener("click", e => {
+  const id = e.target.closest("[data-del]")?.dataset.del;
+  if (!id) return;
+  const name = items[id]?.name;
+  if (confirm(`¿Eliminar "${name}" de la lista?`)) { store.remove(id); toast(`Eliminado: ${name}`); }
+});
+
+$("assignList").addEventListener("click", e => {
+  const b = e.target.closest("[data-assign]");
+  if (!b) return;
+  const id = b.dataset.assign, person = b.dataset.person;
+  store.update(id, { owner: items[id]?.owner === person ? "" : person });
+});
+
+$("filters").addEventListener("click", e => {
+  const b = e.target.closest("[data-f]");
+  if (!b) return;
+  filter = b.dataset.f;
+  document.querySelectorAll("#filters button").forEach(x => x.classList.toggle("on", x === b));
+  render();
+});
+
+/* ===========================================================
+   INICIO
+   =========================================================== */
+(async () => {
+  if (FIREBASE_CONFIG) {
+    try { await initFirebase(); }
+    catch (err) { console.error(err); toast("No se pudo conectar a Firebase"); initLocal(); }
+  } else {
+    initLocal();
+  }
+})();
+</script>
+</body>
+</html>

@@ -5,16 +5,24 @@
       "items": {
         ".write": "(auth != null && auth.token.email_verified == true && (auth.token.email == 'eliascalixto989@gmail.com'))",
         "$id": {
-          ".write": "(auth != null && auth.token.email_verified == true && ((auth.token.email == 'eliascalixto989@gmail.com') || (auth.token.email == 'estebancalixtosalazar@gmail.com') || (auth.token.email == 'rodrosenp18@gmail.com') || (auth.token.email == 'santosramosroger@gmail.com'))) && (newData.exists() || (auth != null && auth.token.email_verified == true && (auth.token.email == 'eliascalixto989@gmail.com')) || !data.child('owner').exists() || data.child('owner').val() == '' || ((data.child('owner').val() == 'darkesthj' && (auth.token.email == 'eliascalixto989@gmail.com')) || (data.child('owner').val() == 'Esteban' && (auth.token.email == 'estebancalixtosalazar@gmail.com')) || (data.child('owner').val() == 'Rxdrx' && (auth.token.email == 'rodrosenp18@gmail.com')) || (data.child('owner').val() == 'Rogy' && (auth.token.email == 'santosramosroger@gmail.com'))))",
-          ".validate": "newData.hasChildren(['name', 'owner'])",
+          ".write": "(auth != null && auth.token.email_verified == true && ((auth.token.email == 'eliascalixto989@gmail.com') || (auth.token.email == 'estebancalixtosalazar@gmail.com') || (auth.token.email == 'rodrosenp18@gmail.com') || (auth.token.email == 'santosramosroger@gmail.com'))) && (!data.exists() || (!newData.exists() && ((auth != null && auth.token.email_verified == true && (auth.token.email == 'eliascalixto989@gmail.com')) || (!data.child('owners').exists() && (!data.child('owner').exists() || data.child('owner').val() == '')))))",
+          ".validate": "newData.hasChildren(['name'])",
           "name": {
+            ".write": "(auth != null && auth.token.email_verified == true && ((auth.token.email == 'eliascalixto989@gmail.com') || (auth.token.email == 'estebancalixtosalazar@gmail.com') || (auth.token.email == 'rodrosenp18@gmail.com') || (auth.token.email == 'santosramosroger@gmail.com')))",
             ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 60"
           },
-          "owner": {
-            ".validate": "newData.isString() && ((auth != null && auth.token.email_verified == true && (auth.token.email == 'eliascalixto989@gmail.com')) || newData.val() == data.val() || (newData.val() == '' && (!data.exists() || data.val() == '' || ((data.val() == 'darkesthj' && (auth.token.email == 'eliascalixto989@gmail.com')) || (data.val() == 'Esteban' && (auth.token.email == 'estebancalixtosalazar@gmail.com')) || (data.val() == 'Rxdrx' && (auth.token.email == 'rodrosenp18@gmail.com')) || (data.val() == 'Rogy' && (auth.token.email == 'santosramosroger@gmail.com'))))) || ((!data.exists() || data.val() == '') && ((newData.val() == 'darkesthj' && (auth.token.email == 'eliascalixto989@gmail.com')) || (newData.val() == 'Esteban' && (auth.token.email == 'estebancalixtosalazar@gmail.com')) || (newData.val() == 'Rxdrx' && (auth.token.email == 'rodrosenp18@gmail.com')) || (newData.val() == 'Rogy' && (auth.token.email == 'santosramosroger@gmail.com')))))"
-          },
           "order": {
+            ".write": "(auth != null && auth.token.email_verified == true && ((auth.token.email == 'eliascalixto989@gmail.com') || (auth.token.email == 'estebancalixtosalazar@gmail.com') || (auth.token.email == 'rodrosenp18@gmail.com') || (auth.token.email == 'santosramosroger@gmail.com')))",
             ".validate": "newData.isNumber()"
+          },
+          "owner": {
+            ".validate": "newData.isString() && (auth != null && auth.token.email_verified == true && (auth.token.email == 'eliascalixto989@gmail.com'))"
+          },
+          "owners": {
+            "$person": {
+              ".write": "(auth != null && auth.token.email_verified == true && ((auth.token.email == 'eliascalixto989@gmail.com') || (auth.token.email == 'estebancalixtosalazar@gmail.com') || (auth.token.email == 'rodrosenp18@gmail.com') || (auth.token.email == 'santosramosroger@gmail.com'))) && ((auth != null && auth.token.email_verified == true && (auth.token.email == 'eliascalixto989@gmail.com')) || (($person == 'darkesthj' && (auth.token.email == 'eliascalixto989@gmail.com')) || ($person == 'Esteban' && (auth.token.email == 'estebancalixtosalazar@gmail.com')) || ($person == 'Rxdrx' && (auth.token.email == 'rodrosenp18@gmail.com')) || ($person == 'Rogy' && (auth.token.email == 'santosramosroger@gmail.com'))))",
+              ".validate": "newData.val() == true && ($person == 'darkesthj' || $person == 'Esteban' || $person == 'Rxdrx' || $person == 'Rogy' || $person == 'Zohan') && ((auth != null && auth.token.email_verified == true && (auth.token.email == 'eliascalixto989@gmail.com')) || (($person == 'darkesthj' && (auth.token.email == 'eliascalixto989@gmail.com')) || ($person == 'Esteban' && (auth.token.email == 'estebancalixtosalazar@gmail.com')) || ($person == 'Rxdrx' && (auth.token.email == 'rodrosenp18@gmail.com')) || ($person == 'Rogy' && (auth.token.email == 'santosramosroger@gmail.com'))))"
+            }
           },
           "$other": {
             ".validate": false

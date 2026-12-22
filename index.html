@@ -169,6 +169,7 @@
   .person h3 span { color: var(--muted); font-weight: 500; font-size: .85rem; }
   .person ul { margin: 8px 0 0; padding-left: 18px; }
   .person li { margin: 2px 0; }
+  .person .shared { font-size: .72rem; color: var(--ember); background: #fdeee5; padding: 1px 7px; border-radius: 999px; margin-left: 4px; }
   .person .none { color: var(--muted); font-size: .85rem; margin-top: 8px; }
   .person.unassigned { border-top-color: #9ca3af; background: #fbfaf6; }
 
@@ -222,14 +223,14 @@
   <!-- 2. Sin responsable -->
   <section>
     <h2><span class="step">2</span> Sin responsable <span class="count" id="pendingCount"></span></h2>
-    <p class="hint">Toca tu nombre para quedarte con el item.</p>
+    <p class="hint">Toca tu nombre para quedarte con el item. Pueden ser varios a la vez.</p>
     <ul class="assign-list" id="pendingList"></ul>
   </section>
 
   <!-- 3. Todos los items -->
   <section>
     <h2><span class="step">3</span> Todos los items</h2>
-    <p class="hint">Toca tu nombre para decir que tú lo llevas. Tócalo de nuevo para soltarlo.</p>
+    <p class="hint">Toca tu nombre para sumarte; tócalo de nuevo para salirte. Un item puede tener varios responsables.</p>
     <ul class="assign-list" id="assignList"></ul>
   </section>
 
@@ -308,12 +309,14 @@ function personForEmail(email) {
 
 const isAdmin = () => me === ADMIN;
 const isMember = () => !!me;
-const canDelete = it => isAdmin() || (isMember() && (!it.owner || it.owner === me));
-const canToggle = (it, p) => isAdmin() || (p === me && (!it.owner || it.owner === me));
+/* Responsables de un item (puede ser más de uno). Soporta el formato viejo "owner". */
+const ownersOf = it => PEOPLE.filter(p => (it.owners && it.owners[p]) || it.owner === p);
+const canDelete = it => isAdmin() || (isMember() && ownersOf(it).length === 0);
+const canToggle = (it, p) => isAdmin() || p === me;
 
 function seedObject() {
   const o = {};
-  DEFAULT_ITEMS.forEach((name, i) => { o[uid() + i] = { name, owner: "", order: i }; });
+  DEFAULT_ITEMS.forEach((name, i) => { o[uid() + i] = { name, order: i }; });
   return o;
 }
 
@@ -354,6 +357,14 @@ async function initFirebase() {
     listening = true;
     ref.on("value", s => {
       items = s.val() || {};
+      // El admin pasa los items del formato viejo (owner) al nuevo (owners)
+      if (isAdmin()) Object.entries(items).forEach(([id, it]) => {
+        if (it.owner !== undefined) {
+          const patch = { owner: null };
+          if (it.owner) patch[`owners/${it.owner}`] = true;
+          ref.child(id).update(patch).catch(denied);
+        }
+      });
       render();
     }, err => { console.error(err); listening = false; setSync("", "Sin permiso para leer la lista"); });
   };
@@ -416,7 +427,15 @@ function initLocal() {
   setSync("local", "Modo local · solo se guarda en este dispositivo");
   store = {
     add: (id, data) => { items[id] = data; return persist(); },
-    update: (id, patch) => { items[id] = { ...items[id], ...patch }; return persist(); },
+    update: (id, patch) => {
+      const it = items[id] = { ...items[id] };
+      Object.entries(patch).forEach(([k, v]) => {
+        const [a, b] = k.split("/");
+        if (b) { it[a] = { ...(it[a] || {}) }; if (v === null) delete it[a][b]; else it[a][b] = v; }
+        else if (v === null) delete it[a]; else it[a] = v;
+      });
+      return persist();
+    },
     remove: id => { delete items[id]; return persist(); },
   };
   renderAuth();
@@ -478,26 +497,35 @@ function render() {
       </li>`).join("") : `<li class="empty">No hay items todavía.</li>`;
   }
 
-  const rowHTML = it => `
-    <li class="assign-row" style="border-left-color:${colorOf(it.owner)}">
-      <div class="name">${esc(it.name)} <small>${it.owner ? esc(it.owner) : "Sin responsable"}</small></div>
+  const ownersLabel = os =>
+    os.length === 0 ? "Sin responsable" : os.length === PEOPLE.length ? "Entre todos" : os.join(", ");
+  const rowHTML = it => { const os = ownersOf(it); return `
+    <li class="assign-row" style="border-left-color:${os.length > 1 ? "var(--ember)" : colorOf(os[0])}">
+      <div class="name">${esc(it.name)} <small>${esc(ownersLabel(os))}</small></div>
       <div class="chips">
         ${PEOPLE.map((p, i) => {
-          const on = it.owner === p;
+          const on = os.includes(p);
           const enabled = canToggle(it, p);
           return `<button class="chip ${on ? "on" : ""} ${p === me ? "mine" : ""}" data-assign="${it.id}" data-person="${esc(p)}"
             ${enabled ? "" : "disabled"} style="${on ? `background:${PEOPLE_COLORS[i]};` : ""}">${esc(p)}</button>`;
         }).join("")}
       </div>
-    </li>`;
+    </li>`; };
 
   // 1. Lo que lleva cada uno
-  const byPerson = PEOPLE.map((p, i) => ({ p, color: PEOPLE_COLORS[i], items: list.filter(it => it.owner === p) }));
-  const pending = list.filter(it => !it.owner);
+  const byPerson = PEOPLE.map((p, i) => {
+    const mine = list.filter(it => ownersOf(it).includes(p));
+    // Para la barra: un item compartido cuenta como fracción para cada uno
+    const share = mine.reduce((acc, it) => acc + 1 / ownersOf(it).length, 0);
+    return { p, color: PEOPLE_COLORS[i], items: mine, share };
+  });
+  const pending = list.filter(it => ownersOf(it).length === 0);
+  const sharedTag = it => { const n = ownersOf(it).length;
+    return n > 1 ? ` <span class="shared">${n === PEOPLE.length ? "entre todos" : "compartido"}</span>` : ""; };
   $("people").innerHTML = byPerson.map(b => `
     <div class="person" style="border-top-color:${b.color}">
       <h3>${esc(b.p)} <span>${b.items.length}</span></h3>
-      ${b.items.length ? `<ul>${b.items.map(it => `<li>${esc(it.name)}</li>`).join("")}</ul>`
+      ${b.items.length ? `<ul>${b.items.map(it => `<li>${esc(it.name)}${sharedTag(it)}</li>`).join("")}</ul>`
                        : `<div class="none">Todavía nada asignado</div>`}
     </div>`).join("");
 
@@ -515,7 +543,7 @@ function render() {
   $("pctText").textContent = pct + "%";
   $("countText").textContent = `${done} de ${total} items con responsable`;
   $("bar").innerHTML = total ? byPerson.map(b =>
-    `<span style="width:${b.items.length / total * 100}%;background:${b.color}" title="${esc(b.p)}: ${b.items.length}"></span>`).join("") : "";
+    `<span style="width:${b.share / total * 100}%;background:${b.color}" title="${esc(b.p)}: ${b.items.length}"></span>`).join("") : "";
 }
 
 function toast(msg) {
@@ -536,7 +564,7 @@ $("addForm").addEventListener("submit", e => {
   const exists = Object.values(items).some(it => it.name.toLowerCase() === name.toLowerCase());
   if (exists) { toast(`"${name}" ya está en la lista`); return; }
   const maxOrder = Math.max(-1, ...Object.values(items).map(it => it.order ?? 0));
-  store.add(uid(), { name, owner: "", order: maxOrder + 1 })
+  store.add(uid(), { name, order: maxOrder + 1 })
     .then(() => toast(`Agregado: ${name}`)).catch(denied);
   input.value = "";
 });
@@ -570,7 +598,8 @@ const onAssignClick = e => {
   const id = b.dataset.assign, person = b.dataset.person;
   const it = { id, ...items[id] };
   if (!canToggle(it, person)) return;
-  store.update(id, { owner: it.owner === person ? "" : person }).catch(denied);
+  const has = ownersOf(it).includes(person);
+  store.update(id, { [`owners/${person}`]: has ? null : true }).catch(denied);
 };
 $("assignList").addEventListener("click", onAssignClick);
 $("pendingList").addEventListener("click", onAssignClick);

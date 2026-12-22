@@ -1,7 +1,7 @@
 {
   "rules": {
     "campamento2026": {
-      ".read": true,
+      ".read": "(auth != null && auth.token.email_verified == true && ((auth.token.email == 'eliascalixto989@gmail.com') || (auth.token.email == 'rodrosenp18@gmail.com')))",
       "items": {
         ".write": "(auth != null && auth.token.email_verified == true && (auth.token.email == 'eliascalixto989@gmail.com'))",
         "$id": {

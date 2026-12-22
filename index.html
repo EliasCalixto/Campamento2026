@@ -145,6 +145,16 @@
   }
   .notice[hidden] { display: none; }
   .item-row input[readonly] { cursor: default; }
+  h2 .count { background: #e8e2d4; color: var(--ink); font-size: .8rem; padding: 2px 9px; border-radius: 999px; }
+  .gate-card {
+    background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow);
+    max-width: 420px; margin: -10px auto 0; padding: 32px 24px; text-align: center; position: relative; z-index: 1;
+  }
+  .gate-card h2 { justify-content: center; font-size: 1.3rem; }
+  .gate-card p { color: var(--muted); margin: 0 0 20px; }
+  .gate-card button { width: 100%; padding: 12px; }
+  .gate-emoji { font-size: 2.2rem; }
+  [hidden] { display: none !important; }
   @media (min-width: 760px) {
     .assign-row { grid-template-columns: minmax(140px, 220px) 1fr; align-items: center; }
   }
@@ -153,7 +163,7 @@
   .people { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
   .person {
     background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow);
-    padding: 14px; border-top: 5px solid; min-height: 120px;
+    padding: 14px; border-top: 5px solid;
   }
   .person h3 { margin: 0 0 2px; font-size: 1rem; display: flex; justify-content: space-between; }
   .person h3 span { color: var(--muted); font-weight: 500; font-size: .85rem; }
@@ -182,7 +192,18 @@
   </div>
 </header>
 
-<main class="wrap">
+<div class="wrap" id="gate" hidden>
+  <div class="gate-card">
+    <div class="gate-emoji">🔒</div>
+    <h2>Solo para el grupo</h2>
+    <p>Entra con tu cuenta de Google para ver quién lleva qué.</p>
+    <button id="gateLogin">Entrar con Google</button>
+  </div>
+</div>
+
+<main class="wrap" id="app" hidden>
+
+  <div class="notice" id="notice" hidden></div>
 
   <div class="progress-card">
     <div>
@@ -191,11 +212,30 @@
     </div>
     <div class="bar" id="bar"></div>
   </div>
-  <div class="notice" id="notice" hidden></div>
 
-  <!-- Paso 1 -->
+  <!-- 1. Lo que lleva cada uno -->
   <section>
-    <h2><span class="step">1</span> Lista de items</h2>
+    <h2><span class="step">1</span> Lo que lleva cada uno</h2>
+    <div class="people" id="people"></div>
+  </section>
+
+  <!-- 2. Sin responsable -->
+  <section>
+    <h2><span class="step">2</span> Sin responsable <span class="count" id="pendingCount"></span></h2>
+    <p class="hint">Toca tu nombre para quedarte con el item.</p>
+    <ul class="assign-list" id="pendingList"></ul>
+  </section>
+
+  <!-- 3. Todos los items -->
+  <section>
+    <h2><span class="step">3</span> Todos los items</h2>
+    <p class="hint">Toca tu nombre para decir que tú lo llevas. Tócalo de nuevo para soltarlo.</p>
+    <ul class="assign-list" id="assignList"></ul>
+  </section>
+
+  <!-- 4. Editar lista -->
+  <section>
+    <h2><span class="step">4</span> Editar lista</h2>
     <p class="hint">Toca un nombre para editarlo. Los cambios se guardan solos.</p>
     <div class="card">
       <form class="add-form" id="addForm" autocomplete="off">
@@ -204,24 +244,6 @@
       </form>
       <ul class="items-grid" id="itemsList"></ul>
     </div>
-  </section>
-
-  <!-- Paso 2 -->
-  <section>
-    <h2><span class="step">2</span> ¿Quién lo lleva?</h2>
-    <p class="hint">Toca tu nombre para decir que tú lo llevas. Tócalo de nuevo para soltarlo.</p>
-    <div class="filters" id="filters">
-      <button data-f="all" class="on">Todos</button>
-      <button data-f="pending">Sin responsable</button>
-      <button data-f="done">Asignados</button>
-    </div>
-    <ul class="assign-list" id="assignList"></ul>
-  </section>
-
-  <!-- Paso 3 -->
-  <section>
-    <h2><span class="step">3</span> Resumen por persona</h2>
-    <div class="people" id="people"></div>
   </section>
 
 </main>
@@ -270,7 +292,6 @@ const DEFAULT_ITEMS = [
    =========================================================== */
 let items = {};          // { id: { name, owner, order } }
 let store;               // { add, update, remove } → devuelven Promise
-let filter = "all";
 let user = null;         // usuario de Google (Firebase Auth)
 let me = null;           // nombre de la persona logueada (de PEOPLE) o null
 let localMode = false;
@@ -327,10 +348,16 @@ async function initFirebase() {
   const db = firebase.database();
   const ref = db.ref("campamento2026/items");
 
-  ref.on("value", s => {
-    items = s.val() || {};
-    render();
-  }, err => { console.error(err); setSync("", "Sin permiso para leer la lista"); });
+  let listening = false;
+  const listen = () => {
+    if (listening) return;
+    listening = true;
+    ref.on("value", s => {
+      items = s.val() || {};
+      render();
+    }, err => { console.error(err); listening = false; setSync("", "Sin permiso para leer la lista"); });
+  };
+  const stopListening = () => { ref.off(); listening = false; items = {}; };
 
   db.ref(".info/connected").on("value", s => {
     s.val() ? setSync("ok", "En vivo · todos ven los mismos cambios")
@@ -340,9 +367,12 @@ async function initFirebase() {
   firebase.auth().onAuthStateChanged(u => {
     user = u;
     me = personForEmail(u && u.email);
-    // Si la base está vacía, el admin siembra la lista inicial
-    if (isAdmin()) {
-      ref.get().then(s => { if (!s.exists()) ref.set(seedObject()).catch(denied); });
+    if (isMember()) {
+      listen();
+      // Si la base está vacía, el admin siembra la lista inicial
+      if (isAdmin()) ref.get().then(s => { if (!s.exists()) ref.set(seedObject()).catch(denied); });
+    } else {
+      stopListening();
     }
     renderAuth();
     render();
@@ -408,16 +438,21 @@ function colorOf(owner) {
 
 function renderAuth() {
   const bar = $("authbar"), notice = $("notice");
-  if (localMode) { bar.innerHTML = ""; notice.hidden = true; return; }
+  if (localMode) { bar.innerHTML = ""; notice.hidden = true; $("gate").hidden = true; $("app").hidden = false; return; }
+
+  // Sin sesión: solo la pantalla de login, nada de la lista
+  $("gate").hidden = !!user;
+  $("app").hidden = !me;
 
   if (!user) {
-    bar.innerHTML = `<button id="loginBtn">Entrar con Google</button>`;
-    notice.hidden = false;
-    notice.textContent = "Puedes ver la lista. Para marcar lo que llevas o editar items, entra con tu cuenta de Google.";
+    bar.innerHTML = "";
+    notice.hidden = true;
   } else if (!me) {
     bar.innerHTML = `<span class="who">${esc(user.email)}</span><button class="link" id="logoutBtn">Salir</button>`;
-    notice.hidden = false;
-    notice.textContent = `El correo ${user.email} no está en la lista del grupo. Pídele a ${ADMIN} que lo agregue o entra con otra cuenta.`;
+    $("gate").hidden = false;
+    $("gate").querySelector("h2").textContent = "Este correo no está en el grupo";
+    $("gate").querySelector("p").textContent = `${user.email} no tiene acceso. Pídele a ${ADMIN} que lo agregue o entra con otra cuenta.`;
+    $("gateLogin").textContent = "Entrar con otra cuenta";
   } else {
     bar.innerHTML = `<span class="who">Hola, <b>${esc(me)}</b>${isAdmin() ? " (admin)" : ""}</span><button class="link" id="logoutBtn">Salir</button>`;
     notice.hidden = true;
@@ -443,10 +478,7 @@ function render() {
       </li>`).join("") : `<li class="empty">No hay items todavía.</li>`;
   }
 
-  // Paso 2: asignación
-  const shown = list.filter(it =>
-    filter === "all" ? true : filter === "pending" ? !it.owner : !!it.owner);
-  $("assignList").innerHTML = shown.length ? shown.map(it => `
+  const rowHTML = it => `
     <li class="assign-row" style="border-left-color:${colorOf(it.owner)}">
       <div class="name">${esc(it.name)} <small>${it.owner ? esc(it.owner) : "Sin responsable"}</small></div>
       <div class="chips">
@@ -457,9 +489,9 @@ function render() {
             ${enabled ? "" : "disabled"} style="${on ? `background:${PEOPLE_COLORS[i]};` : ""}">${esc(p)}</button>`;
         }).join("")}
       </div>
-    </li>`).join("") : `<li class="empty">Nada por aquí.</li>`;
+    </li>`;
 
-  // Paso 3: resumen por persona
+  // 1. Lo que lleva cada uno
   const byPerson = PEOPLE.map((p, i) => ({ p, color: PEOPLE_COLORS[i], items: list.filter(it => it.owner === p) }));
   const pending = list.filter(it => !it.owner);
   $("people").innerHTML = byPerson.map(b => `
@@ -467,12 +499,15 @@ function render() {
       <h3>${esc(b.p)} <span>${b.items.length}</span></h3>
       ${b.items.length ? `<ul>${b.items.map(it => `<li>${esc(it.name)}</li>`).join("")}</ul>`
                        : `<div class="none">Todavía nada asignado</div>`}
-    </div>`).join("") + `
-    <div class="person unassigned">
-      <h3>Sin responsable <span>${pending.length}</span></h3>
-      ${pending.length ? `<ul>${pending.map(it => `<li>${esc(it.name)}</li>`).join("")}</ul>`
-                       : `<div class="none">¡Todo cubierto! 🔥</div>`}
-    </div>`;
+    </div>`).join("");
+
+  // 2. Sin responsable
+  $("pendingCount").textContent = pending.length;
+  $("pendingList").innerHTML = pending.length ? pending.map(rowHTML).join("")
+    : `<li class="empty">¡Todo cubierto! 🔥</li>`;
+
+  // 3. Todos los items
+  $("assignList").innerHTML = list.length ? list.map(rowHTML).join("") : `<li class="empty">No hay items todavía.</li>`;
 
   // Progreso
   const total = list.length, done = total - pending.length;
@@ -529,22 +564,17 @@ $("itemsList").addEventListener("click", e => {
     store.remove(id).then(() => toast(`Eliminado: ${name}`)).catch(denied);
 });
 
-$("assignList").addEventListener("click", e => {
+const onAssignClick = e => {
   const b = e.target.closest("[data-assign]");
   if (!b || b.disabled) return;
   const id = b.dataset.assign, person = b.dataset.person;
   const it = { id, ...items[id] };
   if (!canToggle(it, person)) return;
   store.update(id, { owner: it.owner === person ? "" : person }).catch(denied);
-});
-
-$("filters").addEventListener("click", e => {
-  const b = e.target.closest("[data-f]");
-  if (!b) return;
-  filter = b.dataset.f;
-  document.querySelectorAll("#filters button").forEach(x => x.classList.toggle("on", x === b));
-  render();
-});
+};
+$("assignList").addEventListener("click", onAssignClick);
+$("pendingList").addEventListener("click", onAssignClick);
+$("gateLogin").addEventListener("click", signIn);
 
 /* ===========================================================
    INICIO

@@ -128,6 +128,23 @@
   }
   .chip:hover { background: #e8e2d4; }
   .chip.on { color: #fff; }
+  .chip:disabled { cursor: not-allowed; opacity: .4; }
+  .chip.on:disabled { opacity: .9; }
+  .chip.mine:not(:disabled):not(.on) { border-color: var(--forest-2); }
+
+  /* Login */
+  .authbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+  .authbar .who { font-size: .9rem; }
+  .authbar button { background: #fff; color: var(--ink); padding: 8px 14px; }
+  .authbar button:hover { background: #f1ede3; }
+  .authbar .link { background: transparent; color: #fff; text-decoration: underline; padding: 4px 6px; font-weight: 500; }
+  .authbar .link:hover { background: rgba(255,255,255,.12); }
+  .notice {
+    background: #fff7e6; border: 1px solid #f5d9a6; color: #7a4b00;
+    border-radius: 12px; padding: 10px 14px; margin-top: 16px; font-size: .9rem;
+  }
+  .notice[hidden] { display: none; }
+  .item-row input[readonly] { cursor: default; }
   @media (min-width: 760px) {
     .assign-row { grid-template-columns: minmax(140px, 220px) 1fr; align-items: center; }
   }
@@ -161,6 +178,7 @@
     <h1>⛺ Campamento 2026</h1>
     <p>¿Quién lleva qué? Edita la lista, agrega cosas y elige al responsable.</p>
     <div id="sync" class="sync"><i></i><span>Conectando…</span></div>
+    <div id="authbar" class="authbar"></div>
   </div>
 </header>
 
@@ -173,6 +191,7 @@
     </div>
     <div class="bar" id="bar"></div>
   </div>
+  <div class="notice" id="notice" hidden></div>
 
   <!-- Paso 1 -->
   <section>
@@ -190,7 +209,7 @@
   <!-- Paso 2 -->
   <section>
     <h2><span class="step">2</span> ¿Quién lo lleva?</h2>
-    <p class="hint">Toca un nombre para asignarlo. Tócalo de nuevo para quitarlo.</p>
+    <p class="hint">Toca tu nombre para decir que tú lo llevas. Tócalo de nuevo para soltarlo.</p>
     <div class="filters" id="filters">
       <button data-f="all" class="on">Todos</button>
       <button data-f="pending">Sin responsable</button>
@@ -213,11 +232,6 @@
 <script>
 /* ===========================================================
    CONFIGURACIÓN
-   -----------------------------------------------------------
-   Para que TODOS vean y editen la misma lista, pega aquí la
-   configuración de tu proyecto de Firebase (Realtime Database).
-   Si lo dejas en null, la página funciona pero los cambios
-   solo se guardan en el navegador de cada uno.
    =========================================================== */
 const FIREBASE_CONFIG = {
   apiKey: "AIzaSyCJtIq-L5KZxFZlsqAw1ET0CQUeQX7AHAY",
@@ -228,17 +242,22 @@ const FIREBASE_CONFIG = {
   messagingSenderId: "294874024802",
   appId: "1:294874024802:web:8ed9507766b74e048afa3b"
 };
-/* Ejemplo:
-const FIREBASE_CONFIG = {
-  apiKey: "AIza...",
-  authDomain: "campamento2026.firebaseapp.com",
-  databaseURL: "https://campamento2026-default-rtdb.firebaseio.com",
-  projectId: "campamento2026",
-};
-*/
 
 const PEOPLE = ["darkesthj", "Esteban", "Rxdrx", "Rogy", "Zohan"];
 const PEOPLE_COLORS = ["var(--p0)", "var(--p1)", "var(--p2)", "var(--p3)", "var(--p4)"];
+
+/* Quién es el admin: puede asignar/quitar a cualquiera y borrar cualquier item */
+const ADMIN = "darkesthj";
+
+/* Correo de Google de cada persona (en minúsculas). Debe coincidir con
+   database.rules.json, que es lo que de verdad bloquea en Firebase. */
+const PEOPLE_EMAILS = {
+  darkesthj: ["eliascalixto989@gmail.com"],
+  Esteban:   [],
+  Rxdrx:     ["rodrosenp18@gmail.com"],
+  Rogy:      [],
+  Zohan:     [],
+};
 
 const DEFAULT_ITEMS = [
   "Panceta", "Carbon", "Mechero", "Encendedor", "Arroz", "Papa", "Mayonesa",
@@ -247,13 +266,29 @@ const DEFAULT_ITEMS = [
 ];
 
 /* ===========================================================
-   ALMACENAMIENTO (Firebase compartido o localStorage local)
+   ESTADO
    =========================================================== */
 let items = {};          // { id: { name, owner, order } }
-let store;               // { add, update, remove }
+let store;               // { add, update, remove } → devuelven Promise
 let filter = "all";
+let user = null;         // usuario de Google (Firebase Auth)
+let me = null;           // nombre de la persona logueada (de PEOPLE) o null
+let localMode = false;
 
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+
+function personForEmail(email) {
+  if (!email) return null;
+  const e = email.toLowerCase();
+  return PEOPLE.find(p => (PEOPLE_EMAILS[p] || []).some(x => x.toLowerCase() === e)) || null;
+}
+
+const isAdmin = () => me === ADMIN;
+const isMember = () => !!me;
+const canDelete = it => isAdmin() || (isMember() && (!it.owner || it.owner === me));
+const canToggle = (it, p) => isAdmin() || (p === me && (!it.owner || it.owner === me));
 
 function seedObject() {
   const o = {};
@@ -262,7 +297,7 @@ function seedObject() {
 }
 
 function setSync(state, text) {
-  const el = document.getElementById("sync");
+  const el = $("sync");
   el.className = "sync " + state;
   el.querySelector("span").textContent = text;
 }
@@ -275,22 +310,44 @@ function loadScript(src) {
   });
 }
 
+function denied(err) {
+  console.error(err);
+  toast(String(err && err.code || err).includes("PERMISSION") ? "No tienes permiso para eso" : "No se pudo guardar");
+}
+
+/* ===========================================================
+   FIREBASE (datos + login con Google)
+   =========================================================== */
 async function initFirebase() {
   const v = "10.12.2";
   await loadScript(`https://www.gstatic.com/firebasejs/${v}/firebase-app-compat.js`);
+  await loadScript(`https://www.gstatic.com/firebasejs/${v}/firebase-auth-compat.js`);
   await loadScript(`https://www.gstatic.com/firebasejs/${v}/firebase-database-compat.js`);
   firebase.initializeApp(FIREBASE_CONFIG);
-  const ref = firebase.database().ref("campamento2026/items");
+  const db = firebase.database();
+  const ref = db.ref("campamento2026/items");
 
-  // Sembrar la lista inicial solo si la base está vacía
-  const snap = await ref.get();
-  if (!snap.exists()) await ref.set(seedObject());
+  ref.on("value", s => {
+    items = s.val() || {};
+    render();
+  }, err => { console.error(err); setSync("", "Sin permiso para leer la lista"); });
 
-  ref.on("value", s => { items = s.val() || {}; render(); });
-  firebase.database().ref(".info/connected").on("value", s => {
+  db.ref(".info/connected").on("value", s => {
     s.val() ? setSync("ok", "En vivo · todos ven los mismos cambios")
             : setSync("", "Sin conexión · reintentando…");
   });
+
+  firebase.auth().onAuthStateChanged(u => {
+    user = u;
+    me = personForEmail(u && u.email);
+    // Si la base está vacía, el admin siembra la lista inicial
+    if (isAdmin()) {
+      ref.get().then(s => { if (!s.exists()) ref.set(seedObject()).catch(denied); });
+    }
+    renderAuth();
+    render();
+  });
+  firebase.auth().getRedirectResult().catch(err => console.error(err));
 
   store = {
     add: (id, data) => ref.child(id).set(data),
@@ -299,27 +356,45 @@ async function initFirebase() {
   };
 }
 
+async function signIn() {
+  const provider = new firebase.auth.GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: "select_account" });
+  try {
+    await firebase.auth().signInWithPopup(provider);
+  } catch (err) {
+    if (err.code === "auth/popup-blocked" || err.code === "auth/operation-not-supported-in-this-environment") {
+      firebase.auth().signInWithRedirect(provider);
+    } else if (err.code !== "auth/popup-closed-by-user" && err.code !== "auth/cancelled-popup-request") {
+      console.error(err);
+      toast("No se pudo iniciar sesión" + (err.code === "auth/unauthorized-domain" ? " (dominio no autorizado en Firebase)" : ""));
+    }
+  }
+}
+
+/* ===========================================================
+   MODO LOCAL (sin Firebase): todo permitido, solo en este navegador
+   =========================================================== */
 function initLocal() {
+  localMode = true;
+  me = ADMIN;
   const KEY = "campamento2026-items";
   let saved = null;
   try { saved = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
   items = saved && Object.keys(saved).length ? saved : seedObject();
-  const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(items)); } catch (e) {} render(); };
+  const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(items)); } catch (e) {} render(); return Promise.resolve(); };
   persist();
   setSync("local", "Modo local · solo se guarda en este dispositivo");
   store = {
-    add: (id, data) => { items[id] = data; persist(); },
-    update: (id, patch) => { items[id] = { ...items[id], ...patch }; persist(); },
-    remove: id => { delete items[id]; persist(); },
+    add: (id, data) => { items[id] = data; return persist(); },
+    update: (id, patch) => { items[id] = { ...items[id], ...patch }; return persist(); },
+    remove: id => { delete items[id]; return persist(); },
   };
+  renderAuth();
 }
 
 /* ===========================================================
    RENDER
    =========================================================== */
-const $ = id => document.getElementById(id);
-const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
-
 function sorted() {
   return Object.entries(items)
     .map(([id, v]) => ({ id, ...v }))
@@ -331,19 +406,41 @@ function colorOf(owner) {
   return i >= 0 ? PEOPLE_COLORS[i] : "#d6d0c2";
 }
 
+function renderAuth() {
+  const bar = $("authbar"), notice = $("notice");
+  if (localMode) { bar.innerHTML = ""; notice.hidden = true; return; }
+
+  if (!user) {
+    bar.innerHTML = `<button id="loginBtn">Entrar con Google</button>`;
+    notice.hidden = false;
+    notice.textContent = "Puedes ver la lista. Para marcar lo que llevas o editar items, entra con tu cuenta de Google.";
+  } else if (!me) {
+    bar.innerHTML = `<span class="who">${esc(user.email)}</span><button class="link" id="logoutBtn">Salir</button>`;
+    notice.hidden = false;
+    notice.textContent = `El correo ${user.email} no está en la lista del grupo. Pídele a ${ADMIN} que lo agregue o entra con otra cuenta.`;
+  } else {
+    bar.innerHTML = `<span class="who">Hola, <b>${esc(me)}</b>${isAdmin() ? " (admin)" : ""}</span><button class="link" id="logoutBtn">Salir</button>`;
+    notice.hidden = true;
+  }
+  const lb = $("loginBtn"); if (lb) lb.onclick = signIn;
+  const ob = $("logoutBtn"); if (ob) ob.onclick = () => firebase.auth().signOut();
+}
+
 function render() {
   const list = sorted();
   const active = document.activeElement;
   const editingId = active && active.dataset && active.dataset.edit;
+  const member = isMember();
 
-  // Paso 1: items editables (no re-renderizar el input que se está escribiendo)
+  // Paso 1: items
+  $("addForm").style.display = member ? "" : "none";
   const ul = $("itemsList");
   if (!editingId) {
     ul.innerHTML = list.length ? list.map(it => `
       <li class="item-row">
-        <input type="text" value="${esc(it.name)}" data-edit="${it.id}" maxlength="60" aria-label="Nombre del item">
-        <button class="icon-btn" data-del="${it.id}" title="Eliminar" aria-label="Eliminar ${esc(it.name)}">✕</button>
-      </li>`).join("") : `<li class="empty">No hay items. Agrega el primero arriba.</li>`;
+        <input type="text" value="${esc(it.name)}" data-edit="${it.id}" maxlength="60" aria-label="Nombre del item" ${member ? "" : "readonly"}>
+        ${canDelete(it) ? `<button class="icon-btn" data-del="${it.id}" title="Eliminar" aria-label="Eliminar ${esc(it.name)}">✕</button>` : ""}
+      </li>`).join("") : `<li class="empty">No hay items todavía.</li>`;
   }
 
   // Paso 2: asignación
@@ -353,9 +450,12 @@ function render() {
     <li class="assign-row" style="border-left-color:${colorOf(it.owner)}">
       <div class="name">${esc(it.name)} <small>${it.owner ? esc(it.owner) : "Sin responsable"}</small></div>
       <div class="chips">
-        ${PEOPLE.map((p, i) => `
-          <button class="chip ${it.owner === p ? "on" : ""}" data-assign="${it.id}" data-person="${esc(p)}"
-            style="${it.owner === p ? `background:${PEOPLE_COLORS[i]};` : `border-color:transparent;`}">${esc(p)}</button>`).join("")}
+        ${PEOPLE.map((p, i) => {
+          const on = it.owner === p;
+          const enabled = canToggle(it, p);
+          return `<button class="chip ${on ? "on" : ""} ${p === me ? "mine" : ""}" data-assign="${it.id}" data-person="${esc(p)}"
+            ${enabled ? "" : "disabled"} style="${on ? `background:${PEOPLE_COLORS[i]};` : ""}">${esc(p)}</button>`;
+        }).join("")}
       </div>
     </li>`).join("") : `<li class="empty">Nada por aquí.</li>`;
 
@@ -386,7 +486,7 @@ function render() {
 function toast(msg) {
   const t = $("toast");
   t.textContent = msg; t.classList.add("show");
-  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove("show"), 1800);
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove("show"), 2000);
 }
 
 /* ===========================================================
@@ -394,24 +494,25 @@ function toast(msg) {
    =========================================================== */
 $("addForm").addEventListener("submit", e => {
   e.preventDefault();
+  if (!isMember()) return;
   const input = $("newItem");
   const name = input.value.trim();
   if (!name) return;
   const exists = Object.values(items).some(it => it.name.toLowerCase() === name.toLowerCase());
   if (exists) { toast(`"${name}" ya está en la lista`); return; }
   const maxOrder = Math.max(-1, ...Object.values(items).map(it => it.order ?? 0));
-  store.add(uid(), { name, owner: "", order: maxOrder + 1 });
+  store.add(uid(), { name, owner: "", order: maxOrder + 1 })
+    .then(() => toast(`Agregado: ${name}`)).catch(denied);
   input.value = "";
-  toast(`Agregado: ${name}`);
 });
 
 // Editar nombre: guardar al salir del campo o con Enter
 $("itemsList").addEventListener("change", e => {
   const id = e.target.dataset.edit;
-  if (!id) return;
+  if (!id || !isMember()) return;
   const name = e.target.value.trim();
   if (!name) { e.target.value = items[id]?.name || ""; return; }
-  if (name !== items[id]?.name) { store.update(id, { name }); toast("Guardado"); }
+  if (name !== items[id]?.name) store.update(id, { name }).then(() => toast("Guardado")).catch(denied);
 });
 $("itemsList").addEventListener("keydown", e => {
   if (e.key === "Enter" && e.target.dataset.edit) e.target.blur();
@@ -424,14 +525,17 @@ $("itemsList").addEventListener("click", e => {
   const id = e.target.closest("[data-del]")?.dataset.del;
   if (!id) return;
   const name = items[id]?.name;
-  if (confirm(`¿Eliminar "${name}" de la lista?`)) { store.remove(id); toast(`Eliminado: ${name}`); }
+  if (confirm(`¿Eliminar "${name}" de la lista?`))
+    store.remove(id).then(() => toast(`Eliminado: ${name}`)).catch(denied);
 });
 
 $("assignList").addEventListener("click", e => {
   const b = e.target.closest("[data-assign]");
-  if (!b) return;
+  if (!b || b.disabled) return;
   const id = b.dataset.assign, person = b.dataset.person;
-  store.update(id, { owner: items[id]?.owner === person ? "" : person });
+  const it = { id, ...items[id] };
+  if (!canToggle(it, person)) return;
+  store.update(id, { owner: it.owner === person ? "" : person }).catch(denied);
 });
 
 $("filters").addEventListener("click", e => {

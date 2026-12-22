@@ -1,0 +1,26 @@
+{
+  "rules": {
+    "campamento2026": {
+      ".read": true,
+      "items": {
+        ".write": "(auth != null && auth.token.email_verified == true && (auth.token.email == 'eliascalixto989@gmail.com'))",
+        "$id": {
+          ".write": "(auth != null && auth.token.email_verified == true && ((auth.token.email == 'eliascalixto989@gmail.com') || (auth.token.email == 'rodrosenp18@gmail.com'))) && (newData.exists() || (auth != null && auth.token.email_verified == true && (auth.token.email == 'eliascalixto989@gmail.com')) || !data.child('owner').exists() || data.child('owner').val() == '' || ((data.child('owner').val() == 'darkesthj' && (auth.token.email == 'eliascalixto989@gmail.com')) || (data.child('owner').val() == 'Rxdrx' && (auth.token.email == 'rodrosenp18@gmail.com'))))",
+          ".validate": "newData.hasChildren(['name', 'owner'])",
+          "name": {
+            ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 60"
+          },
+          "owner": {
+            ".validate": "newData.isString() && ((auth != null && auth.token.email_verified == true && (auth.token.email == 'eliascalixto989@gmail.com')) || newData.val() == data.val() || (newData.val() == '' && (!data.exists() || data.val() == '' || ((data.val() == 'darkesthj' && (auth.token.email == 'eliascalixto989@gmail.com')) || (data.val() == 'Rxdrx' && (auth.token.email == 'rodrosenp18@gmail.com'))))) || ((!data.exists() || data.val() == '') && ((newData.val() == 'darkesthj' && (auth.token.email == 'eliascalixto989@gmail.com')) || (newData.val() == 'Rxdrx' && (auth.token.email == 'rodrosenp18@gmail.com')))))"
+          },
+          "order": {
+            ".validate": "newData.isNumber()"
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      }
+    }
+  }
+}

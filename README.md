@@ -17,14 +17,9 @@ Sin esto, cada persona ve solo sus propios cambios (se guardan en su navegador).
 
 1. Entra a https://console.firebase.google.com → **Agregar proyecto** (puedes desactivar Analytics).
 2. Menú **Compilación → Realtime Database → Crear base de datos** → elige ubicación → **Modo de prueba**.
-3. En **Reglas**, deja esto y publica (cualquiera con el link puede editar solo esta lista):
-   ```json
-   {
-     "rules": {
-       "campamento2026": { ".read": true, ".write": true }
-     }
-   }
-   ```
+3. En **Reglas**, pega el contenido de `database.rules.json` y publica. Cada uno solo puede asignarse a sí mismo; darkesthj es admin.
+   Para agregar o cambiar un correo, actualiza `PEOPLE_EMAILS` en `index.html` **y** las reglas (los dos deben coincidir).
+   También: **Authentication → Método de acceso → Google** activado, y `eliascalixto.github.io` en **Dominios autorizados**.
 4. **Configuración del proyecto (⚙️) → Tus apps → Web (`</>`)** → registra la app y copia el objeto `firebaseConfig`.
 5. En `index.html`, reemplaza `const FIREBASE_CONFIG = null;` por ese objeto (debe incluir `databaseURL`).
 6. Haz commit y push. La etiqueta de arriba debe decir **"En vivo"**.
